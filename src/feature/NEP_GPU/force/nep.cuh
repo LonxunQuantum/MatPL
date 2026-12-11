@@ -49,6 +49,7 @@ struct NEP_Data {
   GPU_Vector<int> NL_radial;    // radial neighbor list
   GPU_Vector<int> NN_angular;   // angular neighbor list
   GPU_Vector<int> NL_angular;   // angular neighbor list
+  GPU_Vector<int> neighbor_overflow; // required capacities when the current ones are exceeded
   GPU_Vector<float> parameters; // parameters to be optimized
   GPU_Vector<int> cell_count;
   GPU_Vector<int> cell_count_sum;
@@ -172,6 +173,7 @@ public:
   void update_potential(float* parameters, ANN& ann);
   // void update_potential_from_cpu(std::vector<float> parameters, ANN& ann);
   void rest_nep_data(int max_atom_nums);
+  void resize_neighbor_buffers(int N);
 
   void checkMemoryUsage(int sgin=0);
 

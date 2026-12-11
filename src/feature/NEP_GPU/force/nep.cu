@@ -40,8 +40,11 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #include "../utilities/error.cuh"
 #include "../utilities/nep_utilities.cuh"
 #include "math.h"
+#include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -461,22 +464,37 @@ void NEP::checkMemoryUsage(int sgin) {
   // }
 }
 
+void NEP::resize_neighbor_buffers(int N)
+{
+  const int max_capacity = std::numeric_limits<int>::max() / 6 / N;
+  if (paramb.MN_radial < 0 || paramb.MN_angular < 0 ||
+      std::max(paramb.MN_radial, paramb.MN_angular) > max_capacity) {
+    throw std::length_error("NEP GPU neighbor capacity exceeds the supported buffer size");
+  }
+  const size_t radial = size_t(N) * std::max(1, paramb.MN_radial);
+  const size_t angular = size_t(N) * std::max(1, paramb.MN_angular);
+  nep_data.NL_radial.resize(radial);
+  nep_data.NL_angular.resize(angular);
+  // The three radial and three angular displacement arrays share one stride.
+  nep_data.r12.resize(6 * std::max(radial, angular));
+  nep_data.f12x.resize(angular);
+  nep_data.f12y.resize(angular);
+  nep_data.f12z.resize(angular);
+}
+
 void NEP::rest_nep_data(int input_atom_num) {
   if (atom_nums != input_atom_num) {
+    resize_neighbor_buffers(input_atom_num);
     atom_nums = input_atom_num;
     nep_data.NN_radial.resize(atom_nums);
-    nep_data.NL_radial.resize(atom_nums * paramb.MN_radial);
     nep_data.NN_angular.resize(atom_nums);
-    nep_data.NL_angular.resize(atom_nums * paramb.MN_angular);
+    if (nep_data.neighbor_overflow.size() == 0) {
+      nep_data.neighbor_overflow.resize(2);
+    }
     nep_data.potential_per_atom.resize(atom_nums);
     // lmp_data.ilist.resize(atom_nums);
     // lmp_data.numneigh.resize(atom_nums);
     // lmp_data.firstneigh.resize(atom_nums*max_neighbor);
-    nep_data.r12.resize(atom_nums * paramb.MN_radial*6);
-    nep_data.f12x.resize(atom_nums * paramb.MN_angular);
-    nep_data.f12y.resize(atom_nums * paramb.MN_angular);
-    nep_data.f12z.resize(atom_nums * paramb.MN_angular);
-
     nep_data.Fp.resize(atom_nums * annmb.dim);
     nep_data.sum_fxyz.resize(atom_nums * (paramb.n_max_angular + 1) * NUM_OF_ABC);
   
@@ -600,29 +618,52 @@ void NEP::inference(
   box.get_inverse();
   
   get_expanded_box(paramb.rc_radial, box, ebox);
-  int size_x12 = atom_nums * paramb.MN_radial;
+  size_t size_x12;
   int N1 = 0;
-  find_neighbor<<<grid_size, BLOCK_SIZE>>>(
-    paramb,
-    N,
-    N1,
-    box,
-    ebox,
-    lmp_data.position.data(),
-    lmp_data.position.data() + N,
-    lmp_data.position.data() + N * 2,
-    nep_data.NN_radial.data(),
-    nep_data.NL_radial.data(),
-    nep_data.NN_angular.data(),
-    nep_data.NL_angular.data(),
-    nep_data.r12.data(),
-    nep_data.r12.data() + size_x12,
-    nep_data.r12.data() + size_x12 * 2,
-    nep_data.r12.data() + size_x12 * 3,
-    nep_data.r12.data() + size_x12 * 4,
-    nep_data.r12.data() + size_x12 * 5
-    );
-  CUDA_CHECK_KERNEL
+  for (;;) {
+    size_x12 = nep_data.r12.size() / 6;
+    int required[2] = {0, 0};
+    CHECK_CUDA_NEP(cudaMemset(nep_data.neighbor_overflow.data(), 0, sizeof(required)));
+    find_neighbor<<<grid_size, BLOCK_SIZE>>>(
+      paramb,
+      N,
+      N1,
+      box,
+      ebox,
+      lmp_data.position.data(),
+      lmp_data.position.data() + N,
+      lmp_data.position.data() + N * 2,
+      nep_data.NN_radial.data(),
+      nep_data.NL_radial.data(),
+      nep_data.NN_angular.data(),
+      nep_data.NL_angular.data(),
+      nep_data.r12.data(),
+      nep_data.r12.data() + size_x12,
+      nep_data.r12.data() + size_x12 * 2,
+      nep_data.r12.data() + size_x12 * 3,
+      nep_data.r12.data() + size_x12 * 4,
+      nep_data.r12.data() + size_x12 * 5,
+      nep_data.neighbor_overflow.data());
+    CUDA_CHECK_KERNEL
+    nep_data.neighbor_overflow.copy_to_host(required);
+    if (required[0] == 0 && required[1] == 0) {
+      break;
+    }
+
+    // The first pass counted every neighbor. Rebuild before any kernel consumes the lists.
+    const int max_capacity = std::numeric_limits<int>::max() / 6 / N;
+    if (std::max(required[0], required[1]) > max_capacity) {
+      throw std::length_error("NEP GPU neighbor count exceeds the supported buffer size");
+    }
+    if (required[0] != 0) {
+      paramb.MN_radial = std::max(required[0], std::min(max_capacity, paramb.MN_radial + paramb.MN_radial / 4));
+    }
+    if (required[1] != 0) {
+      paramb.MN_angular = std::max(required[1], std::min(max_capacity, paramb.MN_angular + paramb.MN_angular / 4));
+    }
+    resize_neighbor_buffers(N);
+    nep_data.r12.fill(0.0f);
+  }
 
   // gpu_sort_neighbor_list<<<N, paramb.MN_radial, paramb.MN_radial * sizeof(int)>>>(
   //   N, nep_data.NN_radial.data(), nep_data.NL_radial.data());

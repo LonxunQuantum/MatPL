@@ -75,7 +75,8 @@ static __global__ void find_neighbor(
   float* g_z12_radial,
   float* g_x12_angular,
   float* g_y12_angular,
-  float* g_z12_angular)
+  float* g_z12_angular,
+  int* g_neighbor_overflow)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N) {
@@ -105,23 +106,23 @@ static __global__ void find_neighbor(
 
             float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
             if (distance_square < paramb.rc_radial * paramb.rc_radial) {
-              // if (n1 == 0) {
-              //   printf("radial n1 = %d, n2 = %d, r12 = %f %f\n", n1, n2, distance_square, sqrt(distance_square));
-              // }
-              g_NL_radial[count_radial * N + n1] = n2;
-              g_x12_radial[count_radial * N + n1] = float(x12);
-              g_y12_radial[count_radial * N + n1] = float(y12);
-              g_z12_radial[count_radial * N + n1] = float(z12);
+              if (count_radial < paramb.MN_radial) {
+                const int index = count_radial * N + n1;
+                g_NL_radial[index] = n2;
+                g_x12_radial[index] = float(x12);
+                g_y12_radial[index] = float(y12);
+                g_z12_radial[index] = float(z12);
+              }
               count_radial++;
             }
             if (distance_square < paramb.rc_angular * paramb.rc_angular) {
-              // if (n1 == 0) {
-              //   printf("angular n1 = %d, n2 = %d, r12 = %f %f\n", n1, n2, distance_square, sqrt(distance_square));
-              // }
-              g_NL_angular[count_angular * N + n1] = n2;
-              g_x12_angular[count_angular * N + n1] = float(x12);
-              g_y12_angular[count_angular * N + n1] = float(y12);
-              g_z12_angular[count_angular * N + n1] = float(z12);
+              if (count_angular < paramb.MN_angular) {
+                const int index = count_angular * N + n1;
+                g_NL_angular[index] = n2;
+                g_x12_angular[index] = float(x12);
+                g_y12_angular[index] = float(y12);
+                g_z12_angular[index] = float(z12);
+              }
               count_angular++;
             }
           }
@@ -130,6 +131,12 @@ static __global__ void find_neighbor(
     }
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
+    if (count_radial > paramb.MN_radial) {
+      atomicMax(g_neighbor_overflow, count_radial);
+    }
+    if (count_angular > paramb.MN_angular) {
+      atomicMax(g_neighbor_overflow + 1, count_angular);
+    }
   }
 }
 
