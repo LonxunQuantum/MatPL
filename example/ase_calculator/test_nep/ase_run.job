@@ -14,11 +14,13 @@ echo "Running on nodes: $SLURM_NODELIST"
 
 start=$(date +%s)
 #module load cuda/11.8-share
-#source /data/home/wuxingxing/anaconda3/etc/profile.d/conda.sh
-#conda activate matpl-2026.3
+source /data/home/wuxingxing/anaconda3/etc/profile.d/conda.sh
+conda activate matpl-2026.3
 #source ~/xcode/qnep-elec/env.sh
 
-source /share/app/MATPL/MatPL-2026.3/env.sh
+#source /share/app/MATPL/MatPL-2026.3/env.sh
+source /data/home/wuxingxing/xcode/MatPL-dcu-dev/env.sh
+
 
 python ase_test.py
 

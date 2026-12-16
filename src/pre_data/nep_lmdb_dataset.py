@@ -41,9 +41,9 @@ def parse_lmdb_batch_size(value):
     )
 
 
-def discover_aselmdb_files(paths: Iterable[PathLike]) -> List[str]:
-    """Expand files/directories into a sorted, de-duplicated LMDB shard list."""
-    discovered = set()
+def discover_aselmdb_files(paths: Iterable[PathLike], *, preserve_input_order=False) -> List[str]:
+    """Expand directories in sorted order and de-duplicate the resulting shard paths."""
+    discovered = []
     for raw_path in paths:
         path = Path(raw_path).expanduser()
         if not path.exists():
@@ -51,7 +51,7 @@ def discover_aselmdb_files(paths: Iterable[PathLike]) -> List[str]:
         if path.is_file():
             if path.suffix != ".aselmdb":
                 raise ValueError("Expected an .aselmdb file, got: {}".format(path))
-            discovered.add(str(path.resolve()))
+            discovered.append(str(path.resolve()))
             continue
         if not path.is_dir():
             raise ValueError("LMDB data path is neither a file nor directory: {}".format(path))
@@ -63,9 +63,9 @@ def discover_aselmdb_files(paths: Iterable[PathLike]) -> List[str]:
         ]
         if not directory_shards:
             raise ValueError("No .aselmdb files found under directory: {}".format(path))
-        discovered.update(directory_shards)
+        discovered.extend(sorted(directory_shards) if preserve_input_order else directory_shards)
 
-    return sorted(discovered)
+    return list(dict.fromkeys(discovered)) if preserve_input_order else sorted(set(discovered))
 
 
 def _decode_compressed_json(value: bytes, context: str):
@@ -95,7 +95,7 @@ def _ase_array(value, dtype=None):
 class AseLmdbShard:
     """Immutable ASE-LMDB metadata with logical-to-physical row mapping."""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, check_file_size=False):
         self.path = str(Path(path).expanduser().resolve())
         env = lmdb.open(
             self.path,
@@ -106,6 +106,13 @@ class AseLmdbShard:
             meminit=False,
         )
         try:
+            if check_file_size:
+                expected = (env.info()["last_pgno"] + 1) * env.stat()["psize"]
+                actual = os.path.getsize(self.path)
+                if actual < expected:
+                    raise ValueError(
+                        f"{self.path}: truncated LMDB ({actual} bytes, expected at least {expected})"
+                    )
             with env.begin(buffers=False) as txn:
                 nextid_value = txn.get(b"nextid")
                 if nextid_value is None:
@@ -883,6 +890,8 @@ class NepLmdbDataset(Dataset):
         train_ei=False,
         max_open_shards=8,
         nonperiodic_vacuum_padding=None,
+        strict_shards=False,
+        preserve_input_order=False,
     ):
         super().__init__()
         if not use_cartesian:
@@ -896,15 +905,17 @@ class NepLmdbDataset(Dataset):
             if isinstance(index_type, torch.dtype)
             else getattr(torch, index_type)
         )
-        discovered_dirs = discover_aselmdb_files(data_paths)
+        discovered_dirs = discover_aselmdb_files(data_paths, preserve_input_order=preserve_input_order)
         self.dirs = []
         self.shards = []
         for path in discovered_dirs:
             try:
-                shard = AseLmdbShard(path)
+                shard = AseLmdbShard(path, check_file_size=strict_shards)
                 if len(shard) == 0:
                     raise ValueError("{}: shard contains no frames".format(path))
             except (lmdb.Error, OSError, ValueError) as exc:
+                if strict_shards:
+                    raise ValueError(f"Invalid ASE-LMDB shard {path}: {exc}") from exc
                 warnings.warn(
                     "Skipping invalid ASE-LMDB shard {}: {}".format(path, exc),
                     RuntimeWarning,
@@ -1011,18 +1022,25 @@ class NepLmdbDataset(Dataset):
         shard_start = 0 if shard_index == 0 else self._shard_ends[shard_index - 1]
         return self.shards[shard_index], index - shard_start
 
-    def __getitem__(self, index):
+    def read_frame(self, index):
         shard, shard_index = self._locate(index)
         row_id = shard.row_id(shard_index)
         context = "{}: frame key {}".format(shard.path, row_id)
-        env = self._environment(shard.path)
-        with env.begin(buffers=False) as txn:
-            value = txn.get(str(row_id).encode("ascii"))
+        try:
+            env = self._environment(shard.path)
+            with env.begin(buffers=False) as txn:
+                value = txn.get(str(row_id).encode("ascii"))
+        except (lmdb.Error, OSError) as exc:
+            raise ValueError(f"{context}: {exc}") from exc
         if value is None:
             raise ValueError("{}: row is missing".format(context))
         frame = _decode_compressed_json(value, context)
         if not isinstance(frame, dict):
             raise ValueError("{}: decoded frame must be an object".format(context))
+        return frame, context
+
+    def __getitem__(self, index):
+        frame, context = self.read_frame(index)
         try:
             return self._convert_frame(frame)
         except (KeyError, TypeError, ValueError) as exc:
@@ -1041,24 +1059,20 @@ class NepLmdbDataset(Dataset):
             raise ValueError("{} contains non-finite values".format(key))
         return value
 
-    def _convert_frame(self, frame):
+    def atomic_numbers(self, frame):
         raw_numbers = self._finite_array(frame, "numbers")
         if raw_numbers.ndim != 1 or raw_numbers.size == 0:
             raise ValueError("numbers must be a non-empty one-dimensional array")
         if not np.equal(raw_numbers, np.floor(raw_numbers)).all():
             raise ValueError("numbers must contain integer atomic numbers")
         numbers = raw_numbers.astype(np.int64)
-        natoms = numbers.size
-
         unknown = sorted(set(numbers.tolist()) - set(self._type_to_index))
         if unknown:
             raise ValueError("atom types {} are absent from configured atom_type".format(unknown))
-        atom_type_map = np.asarray(
-            [self._type_to_index[int(number)] for number in numbers], dtype=np.int64
-        )
+        return numbers
 
+    def read_geometry(self, frame, natoms):
         positions = self._finite_array(frame, "positions", (natoms, 3))
-        forces = self._finite_array(frame, "forces", (natoms, 3))
         cell = self._finite_array(frame, "cell", (3, 3))
         pbc = _ase_array(frame.get("pbc"), dtype=bool)
         if pbc.shape != (3,):
@@ -1074,18 +1088,12 @@ class NepLmdbDataset(Dataset):
         elif not pbc.all():
             raise ValueError("pbc must mark all three cell directions periodic")
 
-        energy_array = self._finite_array(frame, "energy")
-        if energy_array.size != 1:
-            raise ValueError("energy must be a scalar")
-        energy = float(energy_array.reshape(-1)[0])
-
         volume = abs(float(np.linalg.det(cell)))
         if not np.isfinite(volume) or volume <= 0:
             raise ValueError("cell must have a finite, non-zero volume")
         stress = frame.get("stress")
-        if stress is None or synthetic_cell:
-            virial = np.full(9, -1e6, dtype=float)
-        else:
+        virial = None
+        if stress is not None and not synthetic_cell:
             stress = _ase_array(stress, dtype=float)
             if stress.shape != (6,):
                 raise ValueError("stress has shape {}, expected (6,)".format(stress.shape))
@@ -1099,6 +1107,22 @@ class NepLmdbDataset(Dataset):
                     [scaled[4], scaled[3], scaled[2]],
                 ]
             ).reshape(-1)
+        return positions, cell, virial
+
+    def _convert_frame(self, frame):
+        numbers = self.atomic_numbers(frame)
+        natoms = numbers.size
+        atom_type_map = np.asarray(
+            [self._type_to_index[int(number)] for number in numbers], dtype=np.int64
+        )
+        positions, cell, virial = self.read_geometry(frame, natoms)
+        if virial is None:
+            virial = np.full(9, -1e6, dtype=float)
+        forces = self._finite_array(frame, "forces", (natoms, 3))
+        energy_array = self._finite_array(frame, "energy")
+        if energy_array.size != 1:
+            raise ValueError("energy must be a scalar")
+        energy = float(energy_array.reshape(-1)[0])
 
         atomic_energy = None
         for key in ("atomic_energy", "atomic_energies", "energies"):

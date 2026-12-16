@@ -264,6 +264,9 @@ class InputParam(object):
     author: wuxingxing
     '''    
     def set_test_relative_params(self, json_input:dict, is_nep_txt:bool=False):
+        self.draw_diagonal = json_input.get("draw_diagonal", True)
+        if not isinstance(self.draw_diagonal, bool):
+            raise ValueError("draw_diagonal must be true or false")
         self.inference = True
         self.recover_train = True
         self.optimizer_param.batch_size = 1     # set batch size to 1, so that each image inference info will be saved

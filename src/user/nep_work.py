@@ -114,14 +114,25 @@ def nep_test(input_json: json, cmd:str):
     input_dict["datasets_path"] = get_parameter("datasets_path", input_json, [])
     input_dict["raw_files"] = get_parameter("raw_files", input_json, [])
     input_dict["format"] = get_parameter("format", input_json, "pwmat/config")
+    is_lmdb = input_dict["format"].lower() == "lmdb"
+    if is_lmdb:
+        for key in ("device", "workers", "nonperiodic_vacuum_padding"):
+            if key in input_json:
+                input_dict[key] = input_json[key]
     input_dict["optimizer"] = {}
     input_dict["optimizer"]["optimizer"] = "ADAM"        
     nep_param = InputParam(input_dict, "test".upper())
     # set inference param
     nep_param.set_test_relative_params(input_json, is_nep_txt=True)
     nep_trainer = nep_network(nep_param)
-    # nep_trainer.inference()
-    nep_trainer.multi_cpus_nep_inference(model_load_path, kspace_method=kspace_method) # the speed is 1cpu > 1gpu
+    if is_lmdb:
+        from src.PWMLFF.nep_mods.nep_lmdb_inference import run_lmdb_nep_test
+
+        run_lmdb_nep_test(
+            nep_param, model_load_path, nep_trainer.device.type, kspace_method, input_dict["test_data"],
+        )
+    else:
+        nep_trainer.multi_cpus_nep_inference(model_load_path, kspace_method=kspace_method)
     # if nep_trainer.device.type == 'cuda':
     #     nep_trainer.inference()
         

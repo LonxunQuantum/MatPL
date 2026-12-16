@@ -1530,7 +1530,8 @@ class nep_network:
             write_arrays_to_file(os.path.join(inference_path, "dft_bec.txt"), bec_label_list, head_line="#\txx\txy\txz\tyx\tyy\tyz\tzx\tzy\tzz")
             write_arrays_to_file(os.path.join(inference_path, "inference_bec.txt"), bec_predict_list, head_line="#\txx\txy\txz\tyx\tyy\tyz\tzx\tzy\tzz")
 
-        rmse_E, rmse_F, rmse_V, e_r2, f_r2, v_r2, plot_rmse_charge, charge_r2, rmse_bec, bec_r2 = inference_plot(inference_path, return_extra=True)
+        rmse_E, rmse_F, rmse_V, e_r2, f_r2, v_r2, plot_rmse_charge, charge_r2, rmse_bec, bec_r2 = inference_plot(
+            inference_path, return_extra=True, draw_diagonal=getattr(self.input_param, "draw_diagonal", True))
         rmse_charge = np.mean(charge_rmse_list) if len(charge_rmse_list) else plot_rmse_charge
         inference_cout = ""
         inference_cout += "For {} images: \n".format(len(images))
@@ -1623,7 +1624,8 @@ class nep_network:
 
         # res_pd.to_csv(os.path.join(inference_path, "inference_loss.csv"))
 
-        rmse_E, rmse_F, rmse_V, e_r2, f_r2, v_r2, plot_rmse_charge, charge_r2, rmse_bec, bec_r2 = inference_plot(inference_path, return_extra=True)
+        rmse_E, rmse_F, rmse_V, e_r2, f_r2, v_r2, plot_rmse_charge, charge_r2, rmse_bec, bec_r2 = inference_plot(
+            inference_path, return_extra=True, draw_diagonal=getattr(self.input_param, "draw_diagonal", True))
         rmse_charge = np.mean(charge_rmse_list) if len(charge_rmse_list) else plot_rmse_charge
 
         inference_cout = ""
