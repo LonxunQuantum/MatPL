@@ -56,8 +56,11 @@ param {json} input_json
 return {*}
 author: wuxingxing
 '''
-def nep_train(input_json: json, cmd:str):
+def nep_train(input_json: json, cmd:str, config_name="nep.json"):
     nep_param = InputParam(input_json, cmd)
+    if nep_param.file_paths.format == "lmdb":
+        from src.user.nep_prepare import check_training_cache
+        check_training_cache(nep_param, config_name)
     spawn_workers = configure_nep_runtime(nep_param)
     if nep_param.rank == 0:
         nep_param.print_input_params(json_file_save_name="std_input.json")

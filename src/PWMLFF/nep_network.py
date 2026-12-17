@@ -616,11 +616,7 @@ class nep_network:
                 self.input_param.file_paths.json_dir, ".matpl_lmdb_cache"
             ),
         )
-        world_size = max(int(self.input_param.world_size), 1)
-        rank = int(self.input_param.rank) if world_size > 1 else 0
-        cache.build_assigned(rank, world_size)
-        if world_size > 1:
-            dist.barrier()
+        # Preflight ran before distributed launch. Training only maps existing counts.
         cache.load()
         if not hasattr(self, "_lmdb_natoms_caches"):
             self._lmdb_natoms_caches = []

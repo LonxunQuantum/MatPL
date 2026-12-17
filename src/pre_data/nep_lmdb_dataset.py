@@ -465,6 +465,15 @@ class LmdbNatomsCache:
             return False
         return manifest == self._fingerprint(shard)
 
+    def pending_shards(self):
+        missing, invalid = [], []
+        for shard in self.dataset.shards:
+            if self._is_valid(shard):
+                continue
+            target = invalid if any(p.exists() for p in self._paths(shard)) else missing
+            target.append(shard)
+        return missing, invalid
+
     def build_assigned(self, rank, world_size):
         if (
             isinstance(rank, bool)

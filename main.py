@@ -3,6 +3,12 @@ import json
 import os
 import sys
 import argparse
+# Preparation runs on CPU nodes without loading compiled training operators.
+if __name__ == "__main__" and sys.argv[1:2] and sys.argv[1].lower() == "prepare":
+    from src.user.nep_prepare import prepare_cli
+    prepare_cli(sys.argv[2:])
+    sys.exit(0)
+
 from src.user.nep_work import nep_train, nep_test, nep_test_ckpt, togpumd
 from src.user.dp_work import dp_train, dp_test
 # from src.user.cheby_work import cheby_train, cheby_test
@@ -95,7 +101,7 @@ if __name__ == "__main__":
         #         is_etot_kpu=True, is_force_kpu=True, force_kpu_detail=args.forcedetail)
 
         else:
-            json_path = sys.argv[2]
+            json_path = os.path.abspath(sys.argv[2])
             # cmd_type = "test".upper()
             # json_path = "/data/home/hfhuang/2_MLFF/1-NN/7-json/4-CH4-dbg/nn_new.json"
             os.chdir(os.path.dirname(os.path.abspath(json_path)))
@@ -118,7 +124,7 @@ if __name__ == "__main__":
                     from src.user.linear_work import linear_train
                     linear_train(json_file, cmd_type)
                 elif is_nep_model_type(model_type):
-                    nep_train(json_file, cmd_type)
+                    nep_train(json_file, cmd_type, os.path.basename(json_path))
                 # elif model_type == "CHEBY".upper():
                 #     cheby_train(json_file, cmd_type)
                 else:

@@ -15,6 +15,11 @@ def comm_info():
 def matpl_help():
     commands = [
         {
+            "command": "prepare",
+            "description": "Build or repair NEP LMDB atom-count caches before mix:N training.",
+            "example": "MatPL prepare nep.json"
+        },
+        {
             "command": "train",
             "description": "Training command for model training.",
             "example": "MatPL train input.json"
