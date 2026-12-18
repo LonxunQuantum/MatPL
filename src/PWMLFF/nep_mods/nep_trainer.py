@@ -457,7 +457,6 @@ def train(train_loader, model, criterion, optimizer, scheduler, epoch,
         loss_weight_progress = calculate_nep_loss_weight_progress(
             global_update,
             args.optimizer_param.stop_step,
-            reset_prefactor=args.optimizer_param.reset_prefactor,
             periodic_restart=scheduler is not None,
             real_lr=optimizer_lr,
             peak_lr=optimizer_peak_lr,

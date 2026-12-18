@@ -53,10 +53,10 @@ def calculate_loss_weight_progress(global_update, stop_step):
 
 
 def calculate_nep_loss_weight_progress(
-        global_update, stop_step, *, reset_prefactor, periodic_restart,
+        global_update, stop_step, *, periodic_restart,
         real_lr, peak_lr):
-    """Follow the cosine LR only when prefactor resets are enabled."""
-    if reset_prefactor and periodic_restart:
+    """Track the current LR with periodic restarts, otherwise use update progress."""
+    if periodic_restart:
         if not math.isfinite(peak_lr) or peak_lr <= 0:
             raise ValueError("peak_lr must be finite and positive")
         if not math.isfinite(real_lr):
