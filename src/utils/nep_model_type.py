@@ -1,7 +1,8 @@
 """Canonical NEP model types used by configuration, training and export."""
 
 
-NEP_MODEL_TYPES = frozenset({"NEP", "NEP5", "NEP4", "NEP_CHARGE2", "NEP4_CHARGE2"})
+NEP_MODEL_ALIASES = {"NEP5": "NEP", "NEP5_CHARGE2": "NEP_CHARGE2"}
+NEP_MODEL_TYPES = frozenset({"NEP", "NEP4", "NEP_CHARGE2", "NEP4_CHARGE2", *NEP_MODEL_ALIASES})
 
 
 def is_nep_model_type(model_type):

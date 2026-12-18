@@ -9,6 +9,7 @@ from src.user.input_param import InputParam
 from src.user.nep_param import NepParam
 from src.user.convert_model import get_model_type
 from src.utils.file_operation import check_model_type
+from src.utils.nep_model_type import nep_model_settings
 from src.utils.nep_to_gpumd import extract_model, nep_ckpt_to_gpumd
 
 
@@ -44,19 +45,26 @@ def test_model_type_is_the_only_serialized_version_and_charge_setting(
     assert "gpumd_nep4" not in saved["model"]["descriptor"]
 
 
-def test_nep5_json_alias_is_saved_as_nep(tmp_path, monkeypatch):
+@pytest.mark.parametrize("alias,canonical,charge", [
+    ("nep5", "NEP", 0),
+    ("NEP5_CHARGE2", "NEP_CHARGE2", 2),
+    ("nep5_charge2", "NEP_CHARGE2", 2),
+])
+def test_nep5_json_alias_is_saved_as_canonical_type(tmp_path, monkeypatch, alias, canonical, charge):
     monkeypatch.chdir(tmp_path)
-    params = InputParam(_config("nep5"), "TRAIN")
-    assert params.model_type == "NEP"
+    assert nep_model_settings(alias) == nep_model_settings(canonical) == (5, charge)
+    params = InputParam(_config(alias), "TRAIN")
+    assert params.model_type == canonical
     assert params.nep_param.version == 5
-    assert params.nep_param.charge_mode == 0
-    assert params.to_dict()["model_type"] == "NEP"
+    assert params.nep_param.charge_mode == charge
+    assert params.to_dict()["model_type"] == canonical
 
 
 @pytest.mark.parametrize("model_type,is_nep4,has_charge", [
     ("NEP", False, False),
     ("NEP4", True, False),
     ("NEP_charge2", False, True),
+    ("NEP5_CHARGE2", False, True),
     ("NEP4_charge2", True, True),
 ])
 def test_energy_bias_structure_and_gradient(
@@ -97,6 +105,7 @@ def test_energy_bias_structure_and_gradient(
     ("NEP", False, False),
     ("NEP4", False, True),
     ("NEP_charge2", True, False),
+    ("NEP5_CHARGE2", True, False),
     ("NEP4_charge2", True, True),
 ])
 def test_nep_text_matches_parser_and_parameter_order(
@@ -156,8 +165,9 @@ def test_nep_text_matches_parser_and_parameter_order(
 
     force_field = tmp_path / f"nep{version}.txt"
     force_field.write_text(content)
-    assert get_model_type(str(force_field)) == model_type.upper()
-    assert check_model_type(str(force_field)) == model_type.upper()
+    canonical = "NEP_CHARGE2" if model_type == "NEP5_CHARGE2" else model_type.upper()
+    assert get_model_type(str(force_field)) == canonical
+    assert check_model_type(str(force_field)) == canonical
     parsed = NepParam()
     parsed.set_nep_nn_c_param_from_nep_txt(str(force_field), [1, 2])
     assert parsed.charge_mode == (2 if charge else 0)

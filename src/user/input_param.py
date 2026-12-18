@@ -9,7 +9,7 @@ from src.user.work_file_param import WorkFileStructure
 from src.user.nn_feature_type import Descriptor
 
 from src.user.nep_param import NepParam
-from src.utils.nep_model_type import is_nep_model_type, nep_model_settings
+from src.utils.nep_model_type import NEP_MODEL_ALIASES, is_nep_model_type, nep_model_settings
 '''
 description: 
     covert the input json file to class
@@ -31,8 +31,7 @@ class InputParam(object):
         self.cmd = cmd
         self.inference = True if self.cmd == "test".upper() else False
         self.model_type = get_required_parameter("model_type", json_input).upper()
-        if self.model_type == "NEP5":
-            self.model_type = "NEP"
+        self.model_type = NEP_MODEL_ALIASES.get(self.model_type, self.model_type)
         # self.atom_type = get_required_parameter("atom_type", json_input)
         self.atom_type = get_atomic_name_from_str(get_required_parameter("atom_type", json_input))
         if is_nep_model_type(self.model_type):
