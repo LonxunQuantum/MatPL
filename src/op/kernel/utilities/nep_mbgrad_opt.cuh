@@ -289,8 +289,8 @@ __device__ __forceinline__ void build_angular_scratch(
 
 // Borrowed inputs for one basis contribution. Its arrays remain owned by the
 // current angular order; no angular values escape into another L scope.
-// The noinline basis helpers bound algebra temporaries to one k. Their callers
-// keep fixed, unrolled k loops. Each helper sums its weighted r/x/y/z terms
+// Inline the basis helpers into the unrolled k loops to avoid repeated calls.
+// Keep angular orders separate. Each helper sums its weighted r/x/y/z terms
 // in FP64 before one atomic to the same (type slot, n, k) output. Component
 // expressions and their order are retained; cross-thread rounding may differ.
 struct AngularContribution {
@@ -303,7 +303,7 @@ struct AngularContribution {
 };
 
 template<int L, int NMAX, int NBASIS, int TYPE_TILE>
-__device__ __noinline__ void accumulate_direct_basis(const AngularContribution& c, int k, int uj)
+__device__ __forceinline__ void accumulate_direct_basis(const AngularContribution& c, int k, int uj)
 {
   const double* fn12 = c.fn12;
   const double* fnp12 = c.fnp12;
@@ -577,7 +577,7 @@ __device__ __forceinline__ void accumulate_direct(
 
 
 template<int L, int NMAX, int NBASIS, int TYPE_TILE>
-__device__ __noinline__ void accumulate_cross_basis(const AngularContribution& c, int k, int uj)
+__device__ __forceinline__ void accumulate_cross_basis(const AngularContribution& c, int k, int uj)
 {
   const double* blm = c.blm;
   const double* dblm_x = c.dblm_x;
@@ -780,7 +780,7 @@ __device__ __forceinline__ void accumulate_cross(
 // Prepare each direction inside its basis contribution so derivative arrays
 // are released immediately after their r/x/y/z atomic, in the legacy order.
 template<bool CROSS, int NMAX, int NBASIS, int TYPE_TILE>
-__device__ __noinline__ void accumulate_four_body_basis(const AngularContribution& c, int k, int uj)
+__device__ __forceinline__ void accumulate_four_body_basis(const AngularContribution& c, int k, int uj)
 {
   const double* fn12 = c.fn12;
   const double* fnp12 = c.fnp12;
@@ -1213,7 +1213,7 @@ __device__ __forceinline__ void accumulate_four_body(
 
 
 template<bool CROSS, int NMAX, int NBASIS, int TYPE_TILE>
-__device__ __noinline__ void accumulate_five_body_basis(const AngularContribution& c, int k, int uj)
+__device__ __forceinline__ void accumulate_five_body_basis(const AngularContribution& c, int k, int uj)
 {
   const double* fn12 = c.fn12;
   const double* fnp12 = c.fnp12;
